@@ -21,6 +21,8 @@ const page = usePage()
 // dados
 const records = ref(page.props.registros?.data || page.props.registros || [])
 
+const totalRecords = ref(page.props.registros?.total || 0)
+
 // estados
 const file = ref(null)
 const fileInput = ref(null)
@@ -219,7 +221,7 @@ const clearFile = () => {
 
           <div class="bg-white p-6 rounded-2xl shadow">
             <p class="text-gray-500">Total Registros</p>
-            <h3 class="text-2xl font-bold">{{ records.length }}</h3>
+            <h3 class="text-2xl font-bold">{{ totalRecords }}</h3>
           </div>
 
           <div class="bg-white p-6 rounded-2xl shadow">

@@ -77,11 +77,27 @@ class RegisterController extends Controller
                 );
 
                 // parse de datas do Excel
-                if (is_numeric($value) && str_contains($field, 'data')) {
+                if (str_contains($field, 'data')) {
                     try {
-                        $value = Carbon::parse(Date::excelToDateTimeObject($value))->format('Y-m-d');
+                        if (is_numeric($value)) {
+                            // data numérica do Excel
+                            $value = Carbon::instance(Date::excelToDateTimeObject($value))
+                                ->format('Y-m-d');
+                        } else {
+                            // data como string (ex: 13/02/2026)
+                            $value = Carbon::createFromFormat('d/m/Y', trim($value))
+                                ->format('Y-m-d');
+                        }
                     } catch (\Exception $e) {
                         $value = null;
+                    }
+                }
+
+                //parse latitude e longitude
+                if (is_string($value)) {
+                    // detecta padrão brasileiro de número
+                    if (preg_match('/^-?\d+,\d+$/', $value)) {
+                        $value = str_replace(',', '.', $value);
                     }
                 }
 
