@@ -1,31 +1,127 @@
 <script setup>
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import { Head, router, usePage } from '@inertiajs/vue3';
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onBeforeUnmount } from 'vue';
+import { Bar } from 'vue-chartjs';
+
+import {
+  Chart as ChartJS,
+  Title,
+  Tooltip,
+  Legend,
+  BarElement,
+  CategoryScale,
+  LinearScale
+} from 'chart.js'
+
+ChartJS.register(Title, Tooltip, Legend, BarElement, CategoryScale, LinearScale)
 
 const page = usePage()
 
-
+// dados
 const records = ref(page.props.registros?.data || page.props.registros || [])
 
 // estados
 const file = ref(null)
 const fileInput = ref(null)
 const search = ref(page.props.filters?.search || '')
+const selectedStatus = ref(null)
 
+// cores
+const statusColors = {
+  'Concluído': '#10b981',
+  'Em andamento': '#3b82f6',
+  'Pendente': '#f59e0b',
+  'Atrasado': '#ef4444',
+  'Sem status': '#6b7280'
+}
 
+// filtro principal
 const filteredRecords = computed(() => {
-  if (!search.value) return records.value
+  let result = records.value
 
-  const termo = search.value.replace(/\D/g, '')
+  if (search.value) {
+    const termo = search.value.replace(/\D/g, '')
 
-  return records.value.filter(r =>
-    String(r.codigo_inep || '').includes(termo)
-  )
+    result = result.filter(r =>
+      String(r.codigo_inep || '').includes(termo)
+    )
+  }
+
+  if (selectedStatus.value) {
+    result = result.filter(r =>
+      (r.status_ri || 'Sem status') === selectedStatus.value
+    )
+  }
+
+  return result
 })
 
+// 🔥 gráfico NÃO depende do filtro por status (melhor UX)
+const statusChartData = computed(() => {
+  const map = {}
 
+  records.value.forEach(r => {
+    const status = r.status_ri || 'Sem status'
+    map[status] = (map[status] || 0) + 1
+  })
+
+  const sorted = Object.entries(map).sort((a, b) => b[1] - a[1])
+
+  const labels = sorted.map(([key]) => key)
+  const data = sorted.map(([_, value]) => value)
+
+  return {
+    labels,
+    datasets: [
+      {
+        label: 'Quantidade por Status',
+        data,
+        backgroundColor: labels.map(l => statusColors[l] || '#999')
+      }
+    ]
+  }
+})
+
+// opções gráfico
+const chartOptions = {
+  responsive: true,
+  plugins: {
+    tooltip: {
+      callbacks: {
+        label: (context) => {
+          const dataset = context.dataset.data || []
+          const total = dataset.reduce((a, b) => a + b, 0)
+
+          if (!total) return '0'
+
+          const value = context.raw
+          const percent = ((value / total) * 100).toFixed(1)
+
+          return `${value} (${percent}%)`
+        }
+      }
+    },
+    legend: {
+      display: false
+    }
+  },
+  onClick: (evt, elements) => {
+    if (!elements || !elements.length) return
+
+    const index = elements[0].index
+    const status = statusChartData.value.labels[index]
+
+    if (!status) return
+
+    selectedStatus.value =
+      selectedStatus.value === status ? null : status
+  }
+}
+
+// debounce busca
 let timeout = null
+
 watch(search, (value) => {
   clearTimeout(timeout)
 
@@ -41,13 +137,18 @@ watch(search, (value) => {
   }, 400)
 })
 
+// evitar memory leak
+onBeforeUnmount(() => {
+  clearTimeout(timeout)
+})
 
+// atualização dos dados
 watch(() => page.props.registros, (val) => {
   if (!val) return
   records.value = val.data || val
 })
 
-
+// upload
 const handleFileUpload = (e) => {
   const selectedFile = e.target.files[0]
   if (!selectedFile) return
@@ -60,7 +161,6 @@ const handleFileUpload = (e) => {
   router.post('/upload-xml', formData, {
     forceFormData: true,
     onSuccess: () => {
-
       router.reload({ only: ['registros'] })
     },
     onError: (err) => {
@@ -95,7 +195,6 @@ const clearFile = () => {
         <!-- Top Controls -->
         <div class="flex flex-col md:flex-row gap-4 items-center justify-between mb-6">
 
-          <!-- Filtro -->
           <input
             v-model="search"
             type="text"
@@ -103,7 +202,6 @@ const clearFile = () => {
             class="w-full md:w-1/3 px-4 py-2 border rounded-xl shadow-sm focus:ring focus:ring-blue-200"
           />
 
-          <!-- Upload -->
           <label class="cursor-pointer bg-blue-600 text-white px-4 py-2 rounded-xl shadow hover:bg-blue-700 transition">
             Upload Arquivo
             <input
@@ -129,17 +227,16 @@ const clearFile = () => {
             <h3 class="text-2xl font-bold">{{ filteredRecords.length }}</h3>
           </div>
 
-          <!-- Arquivo + botão X -->
           <div class="bg-white p-6 rounded-2xl shadow">
             <p class="text-gray-500">Arquivo</p>
 
             <div class="flex items-center justify-between">
               <h3 class="text-sm truncate">
-                {{ file?.name ?? 'Nenhum arquivo' }}
+                {{ file ? file.name : 'Nenhum arquivo' }}
               </h3>
 
               <button
-                v-if="file !== null"
+                v-if="file"
                 @click="clearFile"
                 class="ml-3 bg-red-500 hover:bg-red-600 text-white text-xs px-2 py-1 rounded-lg"
               >
@@ -151,11 +248,11 @@ const clearFile = () => {
         </div>
 
         <!-- Tabela -->
-        <div class="bg-white rounded-2xl shadow overflow-auto">
+        <div class="bg-white rounded-2xl shadow overflow-auto max-h-[600px]">
           <table class="min-w-full text-sm text-left">
             <thead class="bg-gray-100">
               <tr>
-               <th class="px-4 py-2">Código INEP</th>
+                <th class="px-4 py-2">Código INEP</th>
                 <th class="px-4 py-2">Nome da Escola</th>
                 <th class="px-4 py-2">UF</th>
                 <th class="px-4 py-2">Município</th>
@@ -247,22 +344,47 @@ const clearFile = () => {
               </tr>
 
               <tr v-if="filteredRecords.length === 0">
-                <td colspan="15" class="text-center py-6 text-gray-400">
+                <td colspan="6" class="text-center py-6 text-gray-400">
                   Nenhum resultado encontrado
                 </td>
               </tr>
             </tbody>
           </table>
+
+          <!-- Paginação -->
           <div class="flex gap-2 mt-4 flex-wrap">
-        <button
-            v-for="link in page.props.registros?.links || []"
-            :key="link.label"
-            v-html="link.label"
-            :disabled="!link.url"
-            @click="router.visit(link.url)"
-            class="px-3 py-1 border rounded hover:bg-gray-100 disabled:opacity-50"
-        />
+            <button
+              v-for="link in page.props.registros?.links || []"
+              :key="link.label"
+              v-html="link.label"
+              :disabled="!link.url"
+              @click="router.visit(link.url)"
+              class="px-3 py-1 border rounded hover:bg-gray-100 disabled:opacity-50"
+            />
+          </div>
         </div>
+
+        <!-- Gráfico -->
+        <div class="bg-white p-6 rounded-2xl shadow mt-6">
+        <div class="flex justify-between items-center mb-4">
+            <h3 class="text-lg font-semibold">
+            Distribuição por Status (RI)
+            </h3>
+
+            <button
+            v-if="selectedStatus"
+            @click="selectedStatus = null"
+            class="text-sm text-red-500 hover:underline"
+            >
+            Limpar filtro
+            </button>
+        </div>
+
+        <Bar :data="statusChartData" :options="chartOptions" />
+
+        <p v-if="selectedStatus" class="mt-3 text-sm text-gray-500">
+            Filtrando por: <strong>{{ selectedStatus }}</strong>
+        </p>
         </div>
 
       </div>

@@ -19,11 +19,11 @@ class RegisterController extends Controller
 
         $registros = Register::query()
             ->when($search, function ($query, $search) {
-                $search = preg_replace('/\D/', '', $search); 
+                $search = preg_replace('/\D/', '', $search);
 
                 $query->where('codigo_inep', 'like', "%{$search}%");
             })
-            ->orderBy('id', 'desc')
+            ->orderBy('id', 'asc')
             ->paginate(20)
             ->withQueryString();
 
