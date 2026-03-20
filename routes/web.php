@@ -26,7 +26,12 @@ Route::middleware('auth')->group(function () {
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
-Route::get('/dashboard', [RegisterController::class, 'index'])->name('dashboard');
 Route::post('/upload-xml', [RegisterController::class, 'upload'])->name('upload.xml');
+
+Route::get('/alunos', function () {
+    return Inertia::render('Alunos');
+})
+->middleware(['auth', 'role:admin'])
+->name('alunos');
 
 require __DIR__.'/auth.php';

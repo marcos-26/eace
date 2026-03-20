@@ -107,6 +107,7 @@ php artisan serve
 ### Frontend
 
 ```bash
+npm run build 
 npm run dev
 ```
 
